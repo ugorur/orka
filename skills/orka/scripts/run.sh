@@ -150,8 +150,6 @@ echo "$$ $start $role" > "$a/running"
 
 slot=${card%%-*}
 envf="$orka/env/$slot.env"
-# shellcheck disable=SC1090
-if [ -f "$envf" ]; then set -a; . "$envf"; set +a; fi
 {
   printf 'ORKA_WORKER — you are a worker on an Orka team. Do this card; do not orchestrate.\n'
   if [ "$cli" = subagent ]; then
@@ -165,7 +163,17 @@ if [ -f "$envf" ]; then set -a; . "$envf"; set +a; fi
   printf '\n## Run facts (literal values; your tool shell may not inherit variables)\n'
   printf -- '- Card: `%s` · slot: `%s` · worktree: `%s` · branch: `%s`\n' "$card" "$slot" "$wt" "$(git -C "$wt" branch --show-current)"
   printf -- '- Orka home: `%s` (sub-cards, runner and templates live here)\n' "$orka"
-  [ -f "$envf" ] && sed 's/^/- /' "$envf"
+  if [ -f "$envf" ]; then
+    while IFS= read -r assignment || [ -n "$assignment" ]; do
+      case $assignment in
+        APP_PORT=*|DB_PORT=*|PORT=*) [[ ${assignment#*=} =~ ^[0-9]+$ ]] || continue ;;
+        DB_NAME=*) [[ ${assignment#*=} =~ ^[a-zA-Z0-9_-]+$ ]] || continue ;;
+        *) continue ;;
+      esac
+      export "$assignment"
+      printf -- '- %s\n' "$assignment"
+    done < "$envf"
+  fi
 } > "$a/prompt.md"
 
 before=$(git -C "$wt" rev-parse HEAD 2>/dev/null)

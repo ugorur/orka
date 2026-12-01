@@ -96,7 +96,7 @@ wt=
 branch=
 process_worktree() {
   local path=$1 ref=$2 short_branch candidate=0 reason dirty_count card path_lock
-  local ignored status_output status_rc suffix git_error git_rc
+  local status_output status_rc git_error git_rc
   [ -n "$path" ] || return
   [ "$path" != "$main" ] || return
 
@@ -125,7 +125,7 @@ process_worktree() {
     elif card=$(pending_by "$path"); then
       reason="in use by $card"
     else
-      status_output=$(git -C "$path" status --porcelain 2>&1)
+      status_output=$(git -C "$path" status --porcelain --ignored --untracked-files=normal 2>&1)
       status_rc=$?
       dirty_count=$(printf '%s\n' "$status_output" | awk 'NF {count++} END {print count + 0}')
       if [ "$status_rc" -ne 0 ]; then
@@ -136,32 +136,15 @@ process_worktree() {
       elif ! git -C "$main" merge-base --is-ancestor "$(git -C "$path" rev-parse HEAD 2>/dev/null)" "$main_head" 2>/dev/null; then
         reason="not merged into $main_short"
       else
-        status_output=$(git -C "$path" status --porcelain --ignored=matching 2>&1)
-        status_rc=$?
-        if [ "$status_rc" -ne 0 ]; then
-          reason=$(printf '%s\n' "$status_output" | one_line)
-          [ -n "$reason" ] || reason="could not inspect ignored files"
-        else
-          ignored=$(printf '%s\n' "$status_output" | awk '
-            /^!! / {
-              path = substr($0, 4)
-              if (paths == "") paths = path
-              else paths = paths ", " path
-            }
-            END { print paths }
-          ')
-          reason=
-        fi
+        reason=
       fi
     fi
   fi
 
-  suffix=
-  [ -z "${ignored:-}" ] || suffix=" (also deleted ignored: $ignored)"
   if [ -n "$reason" ]; then
     printf 'kept %s: %s\n' "$path" "$reason"
   elif [ "$dry_run" -eq 1 ]; then
-    printf 'would remove %s%s\n' "$path" "$suffix"
+    printf 'would remove %s\n' "$path"
   else
     git_error=$(git -C "$main" worktree remove "$path" 2>&1)
     git_rc=$?
@@ -179,11 +162,11 @@ process_worktree() {
           ;;
       esac
       if [ "$git_rc" -eq 0 ]; then
-        printf 'removed %s%s\n' "$path" "$suffix"
+        printf 'removed %s\n' "$path"
       else
         git_error=$(printf '%s\n' "$git_error" | one_line)
         [ -n "$git_error" ] || git_error="git refused branch deletion"
-        printf 'kept %s: %s%s\n' "$path" "$git_error" "$suffix"
+        printf 'kept %s: %s\n' "$path" "$git_error"
       fi
     fi
   fi

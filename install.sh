@@ -8,7 +8,10 @@
 # User scope on purpose: a copy inside your repo would be checked out into every worker's worktree.
 set -eu
 repo_url=${ORKA_REPO:-https://github.com/ugorur/orka.git}
-here=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)
+here=
+if [ -f "${BASH_SOURCE[0]:-}" ]; then
+  here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+fi
 if [ -n "$here" ] && [ -f "$here/skills/orka/SKILL.md" ]; then
   src="$here/skills/orka"
 else

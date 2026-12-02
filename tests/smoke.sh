@@ -535,13 +535,13 @@ printf '.env\nnode_modules/\n' > "$prune_proj/.gitignore"
 git -C "$prune_proj" add README.md .gitignore && git -C "$prune_proj" commit -qm init
 bash "$repo/skills/orka/scripts/init.sh" "$prune_proj" > /dev/null || fail "prune init"
 printf '{"worktreeDir":"%s"}\n' "$prune_wtdir" > "$prune_proj/.orka/orka.json"
-for kind in clean dry dirty unmerged running removefail afterfail; do
+for kind in ignored clean dry dirty unmerged running removefail afterfail; do
   git -C "$prune_proj" worktree add -q -b "orka/prune-$kind" "$prune_wtdir/$kind" HEAD \
     || fail "create prune $kind worktree"
 done
-mkdir -p "$prune_wtdir/clean/node_modules"
-echo local > "$prune_wtdir/clean/.env"
-echo package > "$prune_wtdir/clean/node_modules/package.txt"
+mkdir -p "$prune_wtdir/ignored/node_modules"
+echo local > "$prune_wtdir/ignored/.env"
+echo package > "$prune_wtdir/ignored/node_modules/package.txt"
 echo dirty > "$prune_wtdir/dirty/untracked.txt"
 echo unique > "$prune_wtdir/unmerged/unique.txt"
 git -C "$prune_wtdir/unmerged" add unique.txt && git -C "$prune_wtdir/unmerged" commit -qm unmerged
@@ -569,8 +569,8 @@ EOF
 chmod +x "$prune_bin/git"
 PATH="$prune_bin:$PATH" "$prune_proj/.orka/bin/orka" prune > "$tmp/prune.out" || fail "prune"
 grep -q "removed $prune_wtdir/clean" "$tmp/prune.out" || fail "clean prune output: $(cat "$tmp/prune.out")"
-grep -q "also deleted ignored:.*\\.env.*node_modules/" "$tmp/prune.out" \
-  || fail "ignored paths not listed: $(cat "$tmp/prune.out")"
+grep -q "kept $prune_wtdir/ignored:" "$tmp/prune.out" && grep -qx local "$prune_wtdir/ignored/.env" && grep -qx package "$prune_wtdir/ignored/node_modules/package.txt" \
+  || fail "ignored files were not preserved"
 grep -q "kept $prune_wtdir/dirty: 1 uncommitted files" "$tmp/prune.out" || fail "dirty prune reason"
 grep -q "kept $prune_wtdir/unmerged: not merged into" "$tmp/prune.out" || fail "unmerged prune reason"
 grep -q "kept $prune_wtdir/running: in use by prune-running" "$tmp/prune.out" || fail "running prune reason"
@@ -582,7 +582,7 @@ grep -q "kept $prune_wtdir/removefail: simulated worktree removal failure" "$tmp
   || fail "prune left clean worktree or branch"
 grep -q "worktree disk before:" "$tmp/prune.out" && grep -q "freed: .* KB (.* MB)" "$tmp/prune.out" \
   || fail "prune disk summary"
-ok "prune is inert in dry-run, lists ignored deletions, keeps live/dirty/unmerged work, and continues after git errors"
+ok "prune is inert in dry-run, preserves ignored files, keeps live/dirty/unmerged work, and continues after git errors"
 
 h="$tmp/home"
 mkdir -p "$h/.agents/skills/orka" "$h/.agents/skills/orka.new" "$h/.agents/skills/orka.old" && echo mine > "$h/.agents/skills/orka/notes.txt"

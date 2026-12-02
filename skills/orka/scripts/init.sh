@@ -12,6 +12,9 @@ command -v timeout >/dev/null || command -v gtimeout >/dev/null || die "'timeout
 project=$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) || die "not a git repository (run 'git init' first; workers need worktrees)"
 orka="$project/.orka"
 
+tracked=$(git -C "$project" ls-files -- .orka) || die "cannot inspect tracked control files"
+[ -z "$tracked" ] || die ".orka contains tracked control files"
+
 for f in "$orka"/runs/*/attempt-*/running; do
   [ -f "$f" ] && read -r pid _ < "$f" && kill -0 "$pid" 2>/dev/null && die "a worker is running ($f); update .orka/bin after it finishes"
 done

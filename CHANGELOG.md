@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 — 2026-12-02
+
+- The installer takes the skill from its own folder when run from a file, never from a different upstream.
+- `init` stops if anything under `.orka/` is tracked in git, instead of reading and writing those files.
+- Slot files are read as data: only the validated port and database fields reach workers; comments and unknown keys are ignored. Projects that put custom variables in slot files lose them.
+- `orka prune` keeps worktrees that hold ignored or untracked files (`.env`, `node_modules/`, …) instead of deleting them.
+
 ## 0.4.0 — 2026-11-23
 
 - Reviews must prove a blocker or major with a command and its output. Style and naming never block. Problems already on the base branch are Pre-existing. A small diff gets a short review. Review rounds stop at `reviewRounds` (default 2); leftovers that do not block become follow-up cards.

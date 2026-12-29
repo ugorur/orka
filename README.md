@@ -87,6 +87,7 @@ Roles are abstract. **lead** reviews and judges; **senior** takes the hard cards
 | Worker CLI | Adapter | Verified end to end¹ |
 |---|---|---|
 | OpenAI Codex CLI | `codex.sh` | ✅ codex-cli 0.157 (580+ production runs) |
+| Google Antigravity CLI / App | [`agy.sh` + desktop handoff](docs/antigravity.md) | Opt-in; CLI fixture tests and explicit desktop delivery/observed-response protocol |
 | Grok CLI | `grok.sh` | ✅ grok 1.0.41 (140+ production runs) |
 | Claude Code | `claude.sh` | ✅ 2.1.284 |
 | Your orchestrator's own sub-agents (`"cli": "subagent"`) | built in (`orka run` + `orka finish`) | ✅ Claude Code 2.1.284 Agent tool (298 production runs) |

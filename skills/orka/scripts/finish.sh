@@ -31,7 +31,7 @@ done
 [ "$count" -eq 1 ] || die "more than one open subagent attempt for $card; inspect $orka/runs/$card"
 
 pending="$a/pending"
-state=$(jq -ce 'select(.cli == "subagent" and (.started | type == "number") and
+state=$(jq -ce 'select((.cli == "subagent" or (.cli == "agy" and .transport == "desktop")) and (.started | type == "number") and
        (.base | type == "string") and (.worktree | type == "string") and (.role | type == "string") and
        (.model | type == "string") and (.effort | type == "string"))' "$pending" 2>/dev/null) || {
   [ -f "$pending" ] && die "invalid pending state in $pending"
@@ -43,6 +43,7 @@ wt=$(printf '%s\n' "$state" | jq -r '.worktree')
 role=$(printf '%s\n' "$state" | jq -r '.role')
 model=$(printf '%s\n' "$state" | jq -r '.model')
 effort=$(printf '%s\n' "$state" | jq -r '.effort')
+cli=$(printf '%s\n' "$state" | jq -r '.cli')
 
 # Finalization shares the worktree lock with run.sh. Read the recorded path first, acquire its
 # lock, then re-check pending: another finisher may have closed this attempt while we waited.
@@ -60,6 +61,15 @@ trap cleanup EXIT
 [ -f "$pending" ] || die "subagent attempt for $card was already finished or abandoned"
 [ "$abandon" -eq 1 ] || [ -f "$a/report.txt" ] || die "missing $a/report.txt; save the sub-agent's final message there, or use --abandon"
 
+if [ "$cli" = agy ] && [ "$rc" -eq 0 ]; then
+  [ -s "$a/report.txt" ] || die "desktop delivery is not a completed report"
+  # The observed report is a local, operator-attested copy; detect accidental edits before finishing.
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) py=python ;; *) py=python3 ;; esac
+  "$py" -I "$orka/bin/workers/agy.py" verify-observed "$a" || die "reported content or observation changed"
+  observed=$(jq -er '.request_id | strings' "$a/agy-observed.json" 2>/dev/null) || die "missing observed desktop response"
+  jq -e --arg id "$observed" --arg cid "$(printf '%s\n' "$state" | jq -r '.conversation')" \
+    '.state == "accepted-not-finished" and .request_id == $id and .conversation_id == $cid' "$a/agy-delivery.json" >/dev/null || die "delivery/observation mismatch"
+fi
 attempt=${a##*-}
 end=$(date +%s)
 seconds=$((end - started))
@@ -77,7 +87,7 @@ else
 fi
 
 orka_mask_report "$a/report.txt" || die "could not mask $a/report.txt"
-orka_write_meta "$a/meta.json" "$card" "" "$role" subagent "$model" "$effort" "$wt" \
+orka_write_meta "$a/meta.json" "$card" "" "$role" "$cli" "$model" "$effort" "$wt" \
   "$base" "$head" "$attempt" "$rc" "$seconds" "$started" "${commits:-0}" null "$abandon" 0 \
   || die "could not write $a/meta.json"
 [ "$worktree_missing" -eq 0 ] || {
@@ -85,6 +95,12 @@ orka_write_meta "$a/meta.json" "$card" "" "$role" subagent "$model" "$effort" "$
     || die "could not record missing worktree in $a/meta.json"
 }
 rm -f "$pending"
+if [ "$cli" = agy ]; then
+  cid=$(printf '%s\n' "$state" | jq -r '.conversation')
+  if [[ $cid =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]; then
+    rmdir "$orka/runs/.locks/agy-$cid" 2>/dev/null || true
+  fi
+fi
 card_lock="$orka/runs/.locks/card-$card"
 [ "$(readlink "$card_lock" 2>/dev/null)" = "$a/pending" ] && rm -f "$card_lock"
 echo "done $card rc=$rc ${seconds}s commits=$commits -> $a"

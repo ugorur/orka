@@ -14,14 +14,14 @@ Requires Python 3.9+ alongside Orka's normal dependencies. Both routes are opt-i
 
 ## 1. Headless CLI
 
-Add an `agy` role in your private project `.orka/orka.json`. Use names **from the authenticated account's `agy models`**, not guessed product labels. `effort` accepts `none|low|medium|high|xhigh|max` subject to the selected model. For a fixed model/effort use `budget: 0`. Set `autoMerge: false` for review. Each run uses a temporary request-review preset for new cards, strict for a resumed conversation, and --no-server. No default global settings change. Tool requests denied in headless mode remain blocked.
+Add an `agy` role in your private project `.orka/orka.json`. Use names **from the authenticated account's `agy models`**, not guessed product labels. `effort` accepts `none|low|medium|high|xhigh|max` subject to the selected model. For a fixed model/effort use `budget: 0`. Set `autoMerge: false` for review. Each run uses a temporary request-review preset for new implementation cards, strict for a resumed conversation or explicit readOnly: true, and --no-server. No default global settings change. Tool requests denied in headless mode remain blocked.
 
 ```json
 {"team":{"review":{"cli":"agy","model":"","effort":""}},"budget":0,"autoMerge":false,
  "antigravity":{"transport":"cli","conversation":"<known CLI conversation UUID>"}}
 ```
 
-For **explicitly requested new** CLI conversations, omit `conversation` and set `allowNew: true`; each card starts a fresh agent in its linked worktree. No implicit `--continue` (that might resume an unrelated project). A completed run writes `agy-conversation.json` so an operator can deliberately pin it. With a pinned conversation the run always uses plan mode; do not treat a planning response as implemented code. Under this adapter Orka never automatically retries a rejected `agy` model on a different model. Explicit provider model/effort selection is validated by the provider; verify the CLI login and quota before using.
+For **explicitly requested new** CLI conversations, omit `conversation` and set `allowNew: true`; each card starts a fresh agent in its linked worktree. Set readOnly: true explicitly for a new conversation which must only analyze the card, with strict per-run tool review. No implicit `--continue` (that might resume an unrelated project). A completed run writes `agy-conversation.json` so an operator can deliberately pin it. With a pinned conversation the run always uses plan mode; do not treat a planning response as implemented code. Under this adapter Orka never automatically retries a rejected `agy` model on a different model. Explicit provider model/effort selection is validated by the provider; verify the CLI login and quota before using.
 
 ## 2. Existing desktop conversation
 

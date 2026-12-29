@@ -66,14 +66,17 @@ def cli():
     # Use argv for all options. Stream the task on stdin, not in the process list.
     args=[binpath,"--no-server","--input-format","stream-json","--output-format","stream-json","--sandbox"]
     target=os.environ.get("ORKA_AGY_CONVERSATION","")
-    # On a resumed chat do not permit tools. In a new chat ask review for tools;
+    read_only=bool(target) or os.environ.get("ORKA_AGY_READ_ONLY")=="1"
+    # On a resumed or explicitly read-only chat require strict tool reviews. In a new write chat ask review for tools;
     # no global settings are modified and headless denials do not count as success.
-    settings={"toolPermission":"strict" if target else "request-review",
-              "allowNonWorkspaceAccess":False,"agentMode":"plan" if target else "",
+    settings={"toolPermission":"strict" if read_only else "request-review",
+              "allowNonWorkspaceAccess":False,"agentMode":"plan" if read_only else "",
               "enableTerminalSandbox":True}
     args+=["--settings",json.dumps(settings,separators=(",",":"))]
     if target:
-        args+=["--conversation",cuid(target),"--mode","plan"]
+        args+=["--conversation",cuid(target)]
+    if read_only:
+        args+=["--mode","plan"]
     else:
         args+=["--disable-slash-commands"]
     model=os.environ.get("ORKA_MODEL",""); effort=os.environ.get("ORKA_EFFORT","")

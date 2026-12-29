@@ -88,7 +88,10 @@ if [ "$cli" = agy ]; then
       native=1 ;;
     cli)
       [ -n "$conversation" ] || jq -e '.antigravity.allowNew == true' "$conf" >/dev/null || die "pin a CLI conversation or opt into allowNew: true"
-      export ORKA_AGY_CONVERSATION="$conversation" ;;
+      export ORKA_AGY_CONVERSATION="$conversation"
+      if jq -e '.antigravity.readOnly == true' "$conf" >/dev/null; then
+        export ORKA_AGY_READ_ONLY=1
+      else export ORKA_AGY_READ_ONLY=0; fi ;;
     *) die "unknown antigravity.transport" ;;
   esac
 fi
@@ -191,8 +194,8 @@ envf="$orka/env/$slot.env"
     # instructions, environment facts, or incidental common project information.
     echo "Read-only desktop handoff: do not execute tools, edit files or commit."
     cat "$task"
-  elif [ "$cli" = agy ] && [ -n "$conversation" ]; then
-    echo "Read-only resumed CLI planning: no edits, external actions or commits."
+  elif [ "$cli" = agy ] && { [ -n "$conversation" ] || [ "${ORKA_AGY_READ_ONLY:-0}" = 1 ]; }; then
+    echo "Read-only CLI planning: no tools, edits, external actions or commits."
     cat "$task"
   else
   if [ "$native" -eq 1 ]; then

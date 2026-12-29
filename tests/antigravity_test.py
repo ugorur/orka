@@ -38,6 +38,10 @@ class Adapter(unittest.TestCase):
         self.assertEqual(json.loads(args[args.index("--settings")+1])["toolPermission"],"strict")
         self.assertNotIn("--disable-slash-commands",args)
         self.assertFalse((self.a/"usage.json").exists());self.assertTrue((self.a/"agy-usage-cumulative.json").exists())
+    def test_cli_new_read_only(self):
+        args=self.run_cli(self.result(),ORKA_AGY_READ_ONLY="1").args[0]
+        self.assertEqual(json.loads(args[args.index("--settings")+1])["toolPermission"],"strict")
+        self.assertIn("plan",args);self.assertNotIn("--conversation",args);self.assertNotIn("--disable-slash-commands",args)
     def test_cli_wrong_conversation(self):
         with self.assertRaises(ValueError):self.run_cli(self.result(),ORKA_AGY_CONVERSATION=str(uuid.uuid4()))
         self.assertFalse((self.a/"report.txt").exists())

@@ -14,7 +14,7 @@ Requires Python 3.9+ alongside Orka's normal dependencies. Both routes are opt-i
 
 ## 1. Headless CLI
 
-Add an `agy` role in your private project `.orka/orka.json`. Use names **from the authenticated account's `agy models`**, not guessed product labels. `effort` accepts `low|medium|high|xhigh|max` subject to the selected model. For a fixed model/effort use `budget: 0`. Set `autoMerge: false` for review. The adapter does not weaken permission defaults.
+Add an `agy` role in your private project `.orka/orka.json`. Use names **from the authenticated account's `agy models`**, not guessed product labels. `effort` accepts `none|low|medium|high|xhigh|max` subject to the selected model. For a fixed model/effort use `budget: 0`. Set `autoMerge: false` for review. Each run uses a temporary request-review preset for new cards, strict for a resumed conversation, and --no-server. No default global settings change. Tool requests denied in headless mode remain blocked.
 
 ```json
 {"team":{"review":{"cli":"agy","model":"","effort":""}},"budget":0,"autoMerge":false,
@@ -37,4 +37,10 @@ Docs: [headless CLI](https://antigravity.google/docs/cli/headless/), [CLI flags]
 
 ## Platform and verification
 
-The adapter has offline Python contract tests and native Windows App delivery/observed-response verification. Full Orka runner integration on Windows is not verified: its upstream Bash runner requires jq, GNU timeout and POSIX symlink semantics. Do not treat Git Bash alone as sufficient. The official standalone CLI also needs local installation and sign-in before a real CLI smoke test. A reviewed native sidecar is required on the App route; it is not headless CLI completion. Keep the original permission-bypassing adapters out of the installation. This contribution does not change them.
+The adapter has offline Python contract tests, native Windows App delivery/observed-response verification and a real Windows headless CLI runner smoke using a disposable linked worktree. Tested official agy 1.6.5 and jq 1.8.2 with Git for Windows Bash and GNU timeout. The runner/finisher use an atomic directory owner lock on Windows; the POSIX symlink path stays unchanged. Queue/prune and implementation writes are not verified on Windows. The App route still requires a reviewed native sidecar and independent observation; it is not headless CLI completion. Keep permission-bypassing adapters out of the installation. This contribution does not change them.
+
+## Conversation continuity and accounting
+
+A real standalone CLI test could not resume an existing native App conversation (trajectory not found, no model tokens used), although the same Google account was already authenticated. It could create a CLI conversation, then resume that same CLI conversation from a second Orka card and get the prior answer and an isolated workspace AGENTS.md marker. Treat CLI and App UUIDs as separate until the provider verifies otherwise. Prefer one bound CLI conversation per project, plus the project notebook and version-controlled history for continuity. Official [Rules](https://antigravity.google/docs/rules/) describes automatic workspace and global AGENTS.md discovery. Provide a short reviewed context summary in a card when the task depends on a separate project notebook; do not transmit an entire private notebook by default.
+
+Use the authenticated CLI agy models and agy usage commands to inspect actual model IDs and available quota. A resumed CLI response's vendor usage counters are cumulative across the session, so the worker stores them separately in agy-usage-cumulative.json instead of charging the entire session to each card. Do not sum these cumulative values. Review actual tool permission denials and build/test evidence independently.

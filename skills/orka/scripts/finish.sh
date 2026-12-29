@@ -50,13 +50,13 @@ cli=$(printf '%s\n' "$state" | jq -r '.cli')
 lock="$orka/runs/.locks/$(printf '%s' "$wt" | tr '/ ' '__')"
 mkdir -p "$orka/runs/.locks"
 tries=0
-until ln -s "$$" "$lock" 2>/dev/null; do
+until orka_lock_claim "$lock" "$$"; do
   tries=$((tries + 1)); [ "$tries" -le 20 ] || die "could not lock $wt ($lock)"
-  owner=$(readlink "$lock" 2>/dev/null) || continue
+  owner=$(orka_lock_owner "$lock" 2>/dev/null) || continue
   kill -0 "$owner" 2>/dev/null && die "a worker (pid $owner) is already running in $wt"
   die "stale lock: pid $owner is gone. Check that no worker is still running in $wt, then: rm $lock"
 done
-cleanup() { [ "$(readlink "$lock" 2>/dev/null)" = "$$" ] && rm -f "$lock"; }
+cleanup() { orka_lock_release "$lock" "$$" || true; }
 trap cleanup EXIT
 [ -f "$pending" ] || die "subagent attempt for $card was already finished or abandoned"
 [ "$abandon" -eq 1 ] || [ -f "$a/report.txt" ] || die "missing $a/report.txt; save the sub-agent's final message there, or use --abandon"
@@ -102,6 +102,6 @@ if [ "$cli" = agy ]; then
   fi
 fi
 card_lock="$orka/runs/.locks/card-$card"
-[ "$(readlink "$card_lock" 2>/dev/null)" = "$a/pending" ] && rm -f "$card_lock"
+orka_lock_release "$card_lock" "$a/pending" || true
 echo "done $card rc=$rc ${seconds}s commits=$commits -> $a"
 exit 0

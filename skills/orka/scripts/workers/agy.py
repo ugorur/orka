@@ -10,7 +10,7 @@ import sys
 import uuid
 from pathlib import Path
 
-EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+EFFORTS = {"none", "low", "medium", "high", "xhigh", "max"}
 LIMIT = 250_000
 
 def fail(reason):
@@ -64,10 +64,18 @@ def cli():
     binpath=shutil.which("agy.exe" if os.name=="nt" else "agy")
     if not binpath: fail("The official Antigravity CLI agy is not installed or not on PATH")
     # Use argv for all options. Stream the task on stdin, not in the process list.
-    args=[binpath,"--input-format","stream-json","--output-format","stream-json","--sandbox"]
+    args=[binpath,"--no-server","--input-format","stream-json","--output-format","stream-json","--sandbox"]
     target=os.environ.get("ORKA_AGY_CONVERSATION","")
+    # On a resumed chat do not permit tools. In a new chat ask review for tools;
+    # no global settings are modified and headless denials do not count as success.
+    settings={"toolPermission":"strict" if target else "request-review",
+              "allowNonWorkspaceAccess":False,"agentMode":"plan" if target else "",
+              "enableTerminalSandbox":True}
+    args+=["--settings",json.dumps(settings,separators=(",",":"))]
     if target:
         args+=["--conversation",cuid(target),"--mode","plan"]
+    else:
+        args+=["--disable-slash-commands"]
     model=os.environ.get("ORKA_MODEL",""); effort=os.environ.get("ORKA_EFFORT","")
     if model: args+=["--model",slug(model)]
     if effort:
@@ -78,14 +86,18 @@ def cli():
     if proc.returncode: fail("Antigravity CLI failed; no fallback or retry (exit "+str(proc.returncode)+")")
     # Approved-tool denials may be soft (zero exit). Keep the diagnostic private and fail closed.
     diag=proc.stderr.decode("utf-8","replace").lower()
-    if any(word in diag for word in ("denied", "not allowed", "requires approval", "blocked by", "permission required")):
+    if any(word in diag for word in ("denied", "not allowed", "requires approval", "blocked by", "permission required", "permission review", "requires permission", "approval required")):
         fail("Antigravity reported a denied action; no completed report")
     r=stream_result(proc.stdout.decode("utf-8"),target or None)
     usage=r.get("usage")
     if isinstance(usage,dict):
-        fields={"input":"input_tokens","cached":"cache_read_tokens","output":"output_tokens"}
+        fields={"input":"input_tokens","cached":"cache_read_tokens","output":"output_tokens",
+                "thinking":"thinking_tokens","total":"total_tokens"}
         counts={dst:usage[src] for dst,src in fields.items() if type(usage.get(src)) is int and usage[src]>=0}
-        if counts: emit_new(out/"usage.json",counts)
+        if counts:
+            # Vendor counters are cumulative across a resumed conversation. Do not
+            # mislabel them as per-card tokens in the orchestrator's cost totals.
+            emit_new(out/("agy-usage-cumulative.json" if target else "usage.json"),counts)
     emit_new(out/"agy-conversation.json",{"conversation_id":r["conversation_id"]})
     report_new(out,r["response"])
 

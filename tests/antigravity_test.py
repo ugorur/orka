@@ -29,9 +29,15 @@ class Adapter(unittest.TestCase):
         call=self.run_cli(self.result(),ORKA_MODEL="verified-model",ORKA_EFFORT="medium")
         args=call.args[0];self.assertNotIn(self.prompt,args);self.assertEqual(json.loads(call.kwargs["input"])["message"]["content"],self.prompt)
         self.assertIn("--sandbox",args);self.assertNotIn("--dangerously-skip-permissions",args);self.assertIn("--effort",args)
+        self.assertIn("--no-server",args)
+        settings=json.loads(args[args.index("--settings")+1]);self.assertEqual(settings["toolPermission"],"request-review")
+        self.assertFalse(settings["allowNonWorkspaceAccess"])
         self.assertNotIn("--conversation",args);self.assertEqual((self.a/"report.txt").read_text().strip(),"From agent")
     def test_cli_pinned_plan(self):
         args=self.run_cli(self.result(),ORKA_AGY_CONVERSATION=self.cid).args[0];self.assertIn(self.cid,args);self.assertIn("plan",args);self.assertNotIn("--continue",args)
+        self.assertEqual(json.loads(args[args.index("--settings")+1])["toolPermission"],"strict")
+        self.assertNotIn("--disable-slash-commands",args)
+        self.assertFalse((self.a/"usage.json").exists());self.assertTrue((self.a/"agy-usage-cumulative.json").exists())
     def test_cli_wrong_conversation(self):
         with self.assertRaises(ValueError):self.run_cli(self.result(),ORKA_AGY_CONVERSATION=str(uuid.uuid4()))
         self.assertFalse((self.a/"report.txt").exists())

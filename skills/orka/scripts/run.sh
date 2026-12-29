@@ -119,9 +119,9 @@ gitdir() { real "$(git -C "$1" rev-parse --path-format=absolute "$2" 2>/dev/null
 lock="$orka/runs/.locks/$(printf '%s' "$wt" | tr '/ ' '__')"
 mkdir -p "$orka/runs/.locks"
 tries=0
-until ln -s "$$" "$lock" 2>/dev/null; do
+until orka_lock_claim "$lock" "$$"; do
   tries=$((tries + 1)); [ $tries -le 20 ] || die "could not lock $wt ($lock)"
-  owner=$(readlink "$lock" 2>/dev/null) || continue   # released meanwhile: try again
+  owner=$(orka_lock_owner "$lock" 2>/dev/null) || continue   # released meanwhile: try again
   kill -0 "$owner" 2>/dev/null && die "a worker (pid $owner) is already running in $wt"
   die "stale lock: pid $owner is gone. Check that no worker is still running in $wt, then: rm $lock"
 done
@@ -129,14 +129,14 @@ a=
 card_lock=
 chat_lock=
 cleanup() {
-  [ "$(readlink "$lock" 2>/dev/null)" = "$$" ] && rm -f "$lock"
+  orka_lock_release "$lock" "$$" || true
   [ -n "$a" ] && rm -f "$a/running"
   if [ -n "$chat_lock" ] && { [ -z "$a" ] || [ ! -f "$a/pending" ]; }; then
     rmdir "$chat_lock" 2>/dev/null || true
   fi
   if [ -n "$card_lock" ] && [ -n "$a" ] &&
-     [ "$(readlink "$card_lock" 2>/dev/null)" = "$a/pending" ] && [ ! -f "$a/pending" ]; then
-    rm -f "$card_lock"
+     [ "$(orka_lock_owner "$card_lock" 2>/dev/null)" = "$a/pending" ] && [ ! -f "$a/pending" ]; then
+    orka_lock_release "$card_lock" "$a/pending" || true
   fi
 }
 trap cleanup EXIT
@@ -171,7 +171,7 @@ a="$out/attempt-$n"
 # is released only by finish/--abandon (or cleanup if preparation fails before pending is written).
 if [ "$native" -eq 1 ]; then
   card_lock="$orka/runs/.locks/card-$card"
-  if ! ln -s "$a/pending" "$card_lock" 2>/dev/null; then
+  if ! orka_lock_claim "$card_lock" "$a/pending"; then
     rmdir "$a" 2>/dev/null || true
     a=
     die "subagent card $card already has an open attempt; finish or abandon it first"

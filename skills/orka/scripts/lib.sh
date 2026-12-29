@@ -28,3 +28,28 @@ orka_write_meta() {
       timedOut:($timedOut == 1), stopped:($stopped == 1), seconds:$seconds, started:$started,
       commits:$commits, worktree:$wt, base:$base, head:$head, usage:$usage}' > "$meta.tmp" && mv "$meta.tmp" "$meta"
 }
+
+# A lock directory's creation is atomic on Git Bash as well as POSIX. If interrupted
+# before publication of owner, it stays locked; never steal an incomplete lock.
+# Retain native symlink behavior on POSIX and recognize pre-existing symlink locks.
+orka_lock_claim() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      mkdir "$1" 2>/dev/null || return 1
+      printf '%s\n' "$2" > "$1/owner" || return 1 ;;
+    *) ln -s "$2" "$1" 2>/dev/null ;;
+  esac
+}
+orka_lock_owner() {
+  if [ -L "$1" ]; then readlink "$1"
+  elif [ -d "$1" ] && [ -f "$1/owner" ] && [ ! -L "$1/owner" ]; then
+    cat "$1/owner"
+  else return 1; fi
+}
+orka_lock_release() {
+  [ "$(orka_lock_owner "$1" 2>/dev/null)" = "$2" ] || return 1
+  if [ -L "$1" ]; then rm -f "$1"
+  elif [ -d "$1" ] && [ ! -L "$1/owner" ]; then
+    rm -f "$1/owner" && rmdir "$1"
+  else return 1; fi
+}

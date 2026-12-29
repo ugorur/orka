@@ -68,6 +68,33 @@ if [ "$role_run" -eq 1 ] && [ "$effort" != minimal ]; then
   [ "$effort" = "$original_effort" ] \
     || echo "orka: budget $budget: $role effort $original_effort -> $effort" >&2
 fi
+native=0
+[ "$cli" != subagent ] || native=1
+transport="" conversation="" as_user=false
+if [ "$cli" = agy ]; then
+  transport=$(jq -er '.antigravity.transport // "cli" | strings' "$conf") || die "invalid antigravity.transport"
+  conversation=$(jq -er '.antigravity.conversation // "" | strings' "$conf") || die "invalid conversation setting"
+  if [ -n "$conversation" ]; then
+    [[ $conversation =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]] || die "invalid conversation UUID"
+  fi
+  case "$transport" in
+    desktop)
+      [ -n "$conversation" ] && jq -e '.antigravity.readOnly == true' "$conf" >/dev/null || die "desktop requires a pinned UUID and readOnly: true"
+      [ -z "$effort" ] || die "desktop agentapi has no separate effort flag"
+      if [ -n "$model" ]; then
+        jq -e '.antigravity.asUser == true' "$conf" >/dev/null || die "desktop model override requires explicit asUser: true"
+        as_user=true
+      fi
+      native=1 ;;
+    cli)
+      [ -n "$conversation" ] || jq -e '.antigravity.allowNew == true' "$conf" >/dev/null || die "pin a CLI conversation or opt into allowNew: true"
+      export ORKA_AGY_CONVERSATION="$conversation"
+      if jq -e '.antigravity.readOnly == true' "$conf" >/dev/null; then
+        export ORKA_AGY_READ_ONLY=1
+      else export ORKA_AGY_READ_ONLY=0; fi ;;
+    *) die "unknown antigravity.transport" ;;
+  esac
+fi
 adapter="$orka/bin/workers/$cli.sh"
 [ "$cli" = subagent ] || [ -x "$adapter" ] || die "no worker adapter $adapter"
 
@@ -95,23 +122,33 @@ gitdir() { real "$(git -C "$1" rev-parse --path-format=absolute "$2" 2>/dev/null
 lock="$orka/runs/.locks/$(printf '%s' "$wt" | tr '/ ' '__')"
 mkdir -p "$orka/runs/.locks"
 tries=0
-until ln -s "$$" "$lock" 2>/dev/null; do
+until orka_lock_claim "$lock" "$$"; do
   tries=$((tries + 1)); [ $tries -le 20 ] || die "could not lock $wt ($lock)"
-  owner=$(readlink "$lock" 2>/dev/null) || continue   # released meanwhile: try again
+  owner=$(orka_lock_owner "$lock" 2>/dev/null) || continue   # released meanwhile: try again
   kill -0 "$owner" 2>/dev/null && die "a worker (pid $owner) is already running in $wt"
   die "stale lock: pid $owner is gone. Check that no worker is still running in $wt, then: rm $lock"
 done
 a=
 card_lock=
+chat_lock=
 cleanup() {
-  [ "$(readlink "$lock" 2>/dev/null)" = "$$" ] && rm -f "$lock"
+  orka_lock_release "$lock" "$$" || true
   [ -n "$a" ] && rm -f "$a/running"
+  if [ -n "$chat_lock" ] && { [ -z "$a" ] || [ ! -f "$a/pending" ]; }; then
+    rmdir "$chat_lock" 2>/dev/null || true
+  fi
   if [ -n "$card_lock" ] && [ -n "$a" ] &&
-     [ "$(readlink "$card_lock" 2>/dev/null)" = "$a/pending" ] && [ ! -f "$a/pending" ]; then
-    rm -f "$card_lock"
+     [ "$(orka_lock_owner "$card_lock" 2>/dev/null)" = "$a/pending" ] && [ ! -f "$a/pending" ]; then
+    orka_lock_release "$card_lock" "$a/pending" || true
   fi
 }
 trap cleanup EXIT
+# One live request per pinned conversation, even across different card worktrees.
+if [ "$cli" = agy ] && [ -n "$conversation" ]; then
+  chat_dir="$orka/runs/.locks/agy-$conversation"
+  mkdir "$chat_dir" 2>/dev/null || die "this Antigravity conversation already has an open attempt (inspect stale locks manually)"
+  chat_lock=$chat_dir
+fi
 
 # Native sub-agents outlive this runner. Check pending state only while holding the worktree
 # lock, so no worker can slip in between this scan and attempt allocation.
@@ -135,9 +172,9 @@ a="$out/attempt-$n"
 # A native sub-agent may be prepared in a caller-supplied worktree, so the worktree lock alone
 # cannot prevent two open attempts for one card. This persistent marker is claimed atomically and
 # is released only by finish/--abandon (or cleanup if preparation fails before pending is written).
-if [ "$cli" = subagent ]; then
+if [ "$native" -eq 1 ]; then
   card_lock="$orka/runs/.locks/card-$card"
-  if ! ln -s "$a/pending" "$card_lock" 2>/dev/null; then
+  if ! orka_lock_claim "$card_lock" "$a/pending"; then
     rmdir "$a" 2>/dev/null || true
     a=
     die "subagent card $card already has an open attempt; finish or abandon it first"
@@ -152,7 +189,16 @@ slot=${card%%-*}
 envf="$orka/env/$slot.env"
 {
   printf 'ORKA_WORKER — you are a worker on an Orka team. Do this card; do not orchestrate.\n'
-  if [ "$cli" = subagent ]; then
+  if [ "$transport" = desktop ]; then
+    # This is not a linked-worktree agent. Do not send contradictory build/commit
+    # instructions, environment facts, or incidental common project information.
+    echo "Read-only desktop handoff: do not execute tools, edit files or commit."
+    cat "$task"
+  elif [ "$cli" = agy ] && { [ -n "$conversation" ] || [ "${ORKA_AGY_READ_ONLY:-0}" = 1 ]; }; then
+    echo "Read-only CLI planning: no tools, edits, external actions or commits."
+    cat "$task"
+  else
+  if [ "$native" -eq 1 ]; then
     printf 'Your working directory is `%s` — `cd` there in every shell command or use absolute paths; work and commit only there.\n\n' "$wt"
   else
     printf '\n'
@@ -174,14 +220,19 @@ envf="$orka/env/$slot.env"
       printf -- '- %s\n' "$assignment"
     done < "$envf"
   fi
+  fi
 } > "$a/prompt.md"
 
 before=$(git -C "$wt" rev-parse HEAD 2>/dev/null)
-if [ "$cli" = subagent ]; then
+if [ "$native" -eq 1 ]; then
   jq -n --arg card "$card" --arg role "$role" --arg cli "$cli" --arg model "$model" --arg effort "$effort" \
-    --arg wt "$wt" --arg base "$before" --argjson started "$start" \
-    '{card:$card, role:$role, cli:$cli, model:$model, effort:$effort, worktree:$wt, base:$base, started:$started}' \
+    --arg wt "$wt" --arg base "$before" --argjson started "$start" --arg transport "$transport" --arg conversation "$conversation" --argjson as_user "$as_user" \
+    '{card:$card, role:$role, cli:$cli, model:$model, effort:$effort, worktree:$wt, base:$base, started:$started} + (if $cli == "agy" then {transport:$transport,conversation:$conversation,as_user:$as_user} else {} end)' \
     > "$a/pending.tmp" && mv "$a/pending.tmp" "$a/pending" || die "could not write $a/pending"
+  if [ "$cli" = agy ]; then
+    echo "Antigravity desktop: pending (NOT delivered). See docs/antigravity.md."
+    printf '  attempt:  %s\n' "$a"
+  fi
   printf 'subagent %s attempt %s\n' "$card" "$n"
   printf '  model:    %s\n' "$model"
   printf '  worktree: %s      (the sub-agent must work only here)\n' "$wt"
@@ -241,7 +292,7 @@ end=$(date +%s)
 after=$(git -C "$wt" rev-parse HEAD 2>/dev/null)
 commits=$(git -C "$wt" rev-list --count "$before..$after" 2>/dev/null || echo 0)
 
-if [ "$role_run" -eq 1 ] && [ "$stopped" -eq 0 ] \
+if [ "$cli" != agy ] && [ "$role_run" -eq 1 ] && [ "$stopped" -eq 0 ] \
    && [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
    && [ "${commits:-0}" -eq 0 ] \
    && [ $((end - start)) -le 120 ] && [ -n "$model" ] && [ "$model" != "$fallback_model" ]; then
